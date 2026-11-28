@@ -660,24 +660,78 @@ Check that `R CMD build` places regular files, not links, in the tarball.
   document which.
 * Discover by an explicit format convention, or let manifests list resources.
 
-# 8. A real-world example: projectData.monocle3
+# 8. Published adapters as reference implementations
 
-`projectData.monocle3` is a separately distributed adapter built on the
-architecture described here. It restores Monocle 3 `cell_data_set` objects,
-including those whose expression matrices are stored on disk with BPCells.
-Monocle 3 and BPCells are needed only by that adapter package, and
-projectData itself does not depend on either.
+Two separately distributed adapters are built on the architecture described
+here, and they are the best reference implementations for a new adapter.
+Neither is a dependency of projectData, and neither is needed for ordinary
+`.rda` datasets.
 
-This is the same pattern as tinydisk: a data package carries the files, an
-adapter package carries the format-specific discovery and restoration code, and
-projectData handles registration, naming, caching, and provenance. Refer to the
-`projectData.monocle3` repository and its user vignette for instructions on
-creating and consuming CDS data packages. They are not repeated here.
+| Adapter | Repository | Restores |
+|---|---|---|
+| `projectData.monocle3` | <https://github.com/blaserlab/projectData.monocle3> | Monocle 3 `cell_data_set` objects with BPCells on-disk matrices |
+| `projectData.Seurat` | <https://github.com/blaserlab/projectData.Seurat> | Seurat objects whose assay layers are BPCells on-disk matrices, including supported lazy transformations |
 
-* Repository: <https://github.com/blaserlab/projectData.monocle3>
-* User vignette: `using-monocle3-data`, which you can open with
-  `vignette("using-monocle3-data", package = "projectData.monocle3")` once the
-  adapter is installed.
+Both follow the pattern of tinydisk: a data package carries the files, the
+adapter package carries format-specific discovery, validation and restoration,
+and projectData handles registration, naming, caching and provenance. They
+differ in how objects are persisted and reconstructed, which is the point of the
+loader interface: it fixes the contract, not the storage strategy. For
+example, `projectData.monocle3` restores a CDS through Monocle 3's native
+save/load directory format, while `projectData.Seurat` stores a serialized
+object together with an index of its backing matrix directories. Their
+documentation describes their own opening and lifecycle behavior (for
+instance, whether files are copied to a working location at open time); do not
+assume the two behave identically.
+
+## Declaring an adapter in a manifest
+
+A data package selects its adapter in its manifest. An entry for a Monocle 3
+dataset looks like this (the resource name is illustrative):
+
+```
+ManifestVersion: 1
+
+Resource: my_cds
+Loader: projectData.monocle3::cds
+Source: extdata/my_cds
+Objects: my_cds
+AdapterPackage: projectData.monocle3
+RecordedClass: cell_data_set
+```
+
+A Seurat entry uses `Loader: projectData.Seurat::seurat`, `AdapterPackage:
+projectData.Seurat` and `RecordedClass: Seurat`. `AdapterExport` is omitted
+because `projectData_loaders` is the default. These are the fields described in
+section 5; authors normally do not write them by hand, because each adapter
+provides a function that saves an object and reconciles the manifest
+(`projectData.monocle3::save_monocle_cds()` and
+`projectData.Seurat::save_seurat_object()`).
+
+## Using adapter-managed objects
+
+Users never attach the adapter. If the loader is not yet registered, projectData
+loads the namespace named by `AdapterPackage` on first access, and the dataset
+goes through the same API as any other:
+
+```r
+# Package and dataset names are illustrative
+projectData::data_attach("myDataPackage")
+projectData::data_catalog()                  # metadata only; nothing is opened
+my_cds                                       # first use opens the resource
+projectData::data_get("my_cds", package = "myDataPackage")
+```
+
+If the adapter or its runtime dependencies (such as Monocle 3, Seurat or
+BPCells) are not installed, only the datasets that need them are unavailable;
+see "When the adapter is not installed" above and `data_retry()`.
+
+To write a new adapter, read the `projectData_loaders()` export, the discovery
+and validation functions and the manifest-writing function in either
+repository, together with their user vignettes
+(`vignette("using-monocle3-data", package = "projectData.monocle3")`, and
+`vignette("using-seurat-data", package = "projectData.Seurat")`), once the
+adapters are installed.
 
 # 9. Further reading
 
